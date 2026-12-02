@@ -9,23 +9,49 @@ A lightweight macOS companion overlay for [Rex](https://rex.superlogical.com) th
 - **Persistent Rex Lua bridge** — keeps a single connection open to local or remote (`rex hosts`) servers so status updates and session switching stay fast.
 - **Right-click session switcher** — switch between any local or remote Rex session, placement style, sidebar width, and bottom spacing on the fly.
 
-## Build & Run
+## Install
 
-Requires macOS 14+ (Apple Silicon), Xcode Command Line Tools (`swiftc`), and [Rex.app](https://rex.superlogical.com).
+Requires macOS 14+ (Apple Silicon) and [Rex.app](https://rex.superlogical.com).
+
+### Homebrew (recommended)
+
+```sh
+brew install --cask alecharmon/tap/rex-orb
+```
+
+Homebrew 7+ asks you to trust third-party taps once before installing. If the install refuses to load the cask, run:
+
+```sh
+brew trust alecharmon/tap
+```
+
+Upgrade and uninstall with Homebrew as usual:
+
+```sh
+brew upgrade --cask rex-orb
+brew uninstall --cask rex-orb
+brew uninstall --cask --zap rex-orb   # also removes ~/.config/rex/orb.json
+```
+
+### Build from source
+
+Requires Xcode Command Line Tools (`swiftc`).
 
 ```sh
 git clone https://github.com/alecharmon/rex-orb.git
 cd rex-orb
-./build.sh
+./build.sh            # builds RexOrb.app next to build.sh
+./build.sh --install # also copies it to /Applications
 open RexOrb.app
 ```
 
-To install into `/Applications`:
+## Usage
 
-```sh
-./build.sh --install
-open /Applications/RexOrb.app
-```
+- **Click the orb** — jump to the pinned session.
+- **Hotkey** — `Hyper + 1` (`⌃⌥⇧⌘1`) works from any app; change it with `hotkey` in the config.
+- **Right-click the orb** — switch sessions (local and remote `rex hosts`), placement, sidebar width, spacing under the orb, keep-on-top, reload config, or **Quit**.
+
+RexOrb is a menu-bar accessory app with no Dock icon, so right-click → **Quit Rex Orb** is the normal way to stop it.
 
 ## Configuration
 
@@ -64,6 +90,19 @@ After editing `~/.config/rex/orb.json`, right-click the orb → **Reload Config*
 ### Tip for `sidebar-top` placement
 
 Because an external overlay cannot push Rex's internal sidebar list downward, `sidebar-top` sits over the top ~78pt of the sidebar. If you want your first real session visible cleanly underneath it, create a blank spacer session (e.g. `orb-spacer`) at index 0 of your local sessions. Alternatively, switch **Placement** to `titlebar-gap` or `top-edge-cap`.
+
+## Troubleshooting
+
+- **The hotkey does nothing** — another app may already own `Hyper + 1`. Pick a different `hotkey` in the config and choose **Reload Config**, or set `hotkey` to `""` to disable it.
+- **Quitting** — there is no Dock icon. Right-click the orb → **Quit Rex Orb**.
+- **The orb disappears** — it hides whenever Rex is not the frontmost app. Untick/disable that by setting `alwaysOnTop` to `true` (right-click → **Keep Visible Over Other Apps**).
+- **Status looks stale** — right-click → **Reconnect** restarts the Rex bridge.
+- **Remote sessions** — set `host` to a label from `rex hosts`. Switching to a remote session costs one round-trip over that host's transport (Tailscale/SSH), so local sessions switch noticeably faster.
+
+## Requirements
+
+- macOS 14 (Sonoma) or newer, Apple Silicon
+- [Rex.app](https://rex.superlogical.com) running locally, with the `rex` CLI available (the app finds it inside `Rex.app` or on `PATH`)
 
 ## License
 
