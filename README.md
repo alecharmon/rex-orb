@@ -25,13 +25,20 @@ Homebrew 7+ asks you to trust third-party taps once before installing. If the in
 brew trust alecharmon/tap
 ```
 
+The release is ad-hoc signed rather than notarized, and Homebrew's postflight clears the download's quarantine flag for you. If macOS still says the app "cannot be opened because the developer cannot be verified", clear it manually:
+
+```sh
+xattr -dr com.apple.quarantine /Applications/RexOrb.app
+```
+
 Upgrade and uninstall with Homebrew as usual:
 
 ```sh
 brew upgrade --cask rex-orb
 brew uninstall --cask rex-orb
-brew uninstall --cask --zap rex-orb   # also removes ~/.config/rex/orb.json
 ```
+
+Your settings in `~/.config/rex/orb.json` are never touched by the cask, so an uninstall and reinstall keeps your target session. Delete that file yourself for a clean slate.
 
 ### Build from source
 
