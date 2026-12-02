@@ -475,38 +475,59 @@ final class RexBridge: ObservableObject {
         }
     }
 
+    /// `rex ls --json` prints `{"sessions": [...]}`; older servers printed a bare array.
+    static func parseSessionList(_ data: Data) -> [[String: Any]] {
+        guard let obj = try? JSONSerialization.jsonObject(with: data) else { return [] }
+        if let arr = obj as? [[String: Any]] { return arr }
+        if let dict = obj as? [String: Any], let arr = dict["sessions"] as? [[String: Any]] { return arr }
+        return []
+    }
+
+    /// `rex hosts --json` prints `{"home": {...}, "hosts": [{"host": {"label": ...}}]}`.
+    static func parseHostLabels(_ data: Data) -> [String] {
+        guard let dict = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+              let hosts = dict["hosts"] as? [[String: Any]] else { return [] }
+        return hosts.compactMap { entry in
+            if let host = entry["host"] as? [String: Any] { return host["label"] as? String }
+            return entry["label"] as? String
+        }
+    }
+
+    static func sessionChoices(_ rows: [[String: Any]], host: String) -> [SessionChoice] {
+        rows.compactMap { row in
+            guard let sid = row["session_id"] as? String else { return nil }
+            let label = (row["label"] as? String) ?? sid
+            if host.lowercased() == "local", label == "orb-spacer" { return nil }
+            return SessionChoice(host: host, sessionId: sid, label: label)
+        }
+    }
+
     func refreshCatalog() {
         runRex(["ls", "--json"], timeout: 5) { [weak self] code, out in
-            guard let self, code == 0, let data = out.data(using: .utf8),
-                  let arr = try? JSONSerialization.jsonObject(with: data) as? [[String: Any]] else { return }
-            let items: [SessionChoice] = arr.compactMap { s in
-                guard let sid = s["session_id"] as? String else { return nil }
-                let label = (s["label"] as? String) ?? sid
-                if label == "orb-spacer" { return nil }
-                return SessionChoice(host: "local", sessionId: sid, label: label)
-            }
+            guard let self, code == 0, let data = out.data(using: .utf8) else { return }
+            let items = Self.sessionChoices(Self.parseSessionList(data), host: "local")
             DispatchQueue.main.async { self.localSessions = items }
         }
 
         runRex(["hosts", "--json"], timeout: 5) { [weak self] code, out in
-            guard let self, code == 0, let data = out.data(using: .utf8),
-                  let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
-                  let hosts = json["hosts"] as? [[String: Any]] else { return }
-            let labels = hosts.compactMap { $0["label"] as? String }
+            guard let self, code == 0, let data = out.data(using: .utf8) else { return }
+            let labels = Self.parseHostLabels(data)
             DispatchQueue.main.async { self.remoteHosts = labels }
         }
+    }
+
+    /// Blocking refresh used when a menu is about to open, so it never shows a stale
+    /// or empty list. `rex ls --json` answers in a few tens of milliseconds locally.
+    func refreshCatalogSync(localTimeout: TimeInterval = 1.5) {
+        guard let data = runRexSync(["ls", "--json"], timeout: localTimeout) else { return }
+        localSessions = Self.sessionChoices(Self.parseSessionList(data), host: "local")
     }
 
     func fetchSessionsForHost(_ hostLabel: String, completion: (() -> Void)? = nil) {
         runRex(["-S", hostLabel, "--timeout", "8s", "ls", "--json"], timeout: 10) { [weak self] code, out in
             guard let self else { return }
-            if code == 0, let data = out.data(using: .utf8),
-               let arr = try? JSONSerialization.jsonObject(with: data) as? [[String: Any]] {
-                let items: [SessionChoice] = arr.compactMap { s in
-                    guard let sid = s["session_id"] as? String else { return nil }
-                    let label = (s["label"] as? String) ?? sid
-                    return SessionChoice(host: hostLabel, sessionId: sid, label: label)
-                }
+            if code == 0, let data = out.data(using: .utf8) {
+                let items = Self.sessionChoices(Self.parseSessionList(data), host: hostLabel)
                 DispatchQueue.main.async {
                     self.remoteSessionsByHost[hostLabel] = items
                     completion?()
@@ -515,6 +536,26 @@ final class RexBridge: ObservableObject {
                 DispatchQueue.main.async { completion?() }
             }
         }
+    }
+
+    private func runRexSync(_ args: [String], timeout: TimeInterval) -> Data? {
+        let proc = Process()
+        proc.executableURL = URL(fileURLWithPath: rexPath)
+        proc.arguments = args
+        let pipe = Pipe()
+        proc.standardOutput = pipe
+        proc.standardError = FileHandle.nullDevice
+        do { try proc.run() } catch { return nil }
+
+        let deadline = Date().addingTimeInterval(timeout)
+        while proc.isRunning && Date() < deadline {
+            usleep(20_000)
+        }
+        if proc.isRunning { proc.terminate() }
+
+        let data = pipe.fileHandleForReading.readDataToEndOfFile()
+        proc.waitUntilExit()
+        return proc.terminationStatus == 0 ? data : nil
     }
 
     private func runRex(_ args: [String], timeout: TimeInterval = 8, completion: @escaping (Int32, String) -> Void) {
@@ -1119,6 +1160,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     private func showContextMenu(_ event: NSEvent) {
+        bridge.refreshCatalogSync()
         bridge.refreshCatalog()
 
         let menu = NSMenu()
