@@ -2,6 +2,10 @@
 
 A lightweight macOS companion overlay for [Rex](https://rex.superlogical.com) that pins your favorite Rex session as a live circular orb at the top of the Rex sidebar.
 
+<p align="center">
+  <img src="docs/orb.png" width="380" alt="rex-orb showing a live session orb above the Rex sidebar session list">
+</p>
+
 ## Features
 
 - **Native Rex icons & live status** — loads the target session's actual program glyph directly from Rex's `SuperBlockIcons` bundle (Claude, Pi, Codex, Python, Node, Zsh, etc.) with live working spinner, blocked/attention pulse, and unread dot.
