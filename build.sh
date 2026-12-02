@@ -21,7 +21,7 @@ cat > "$APP/Contents/Info.plist" << 'EOF'
   <key>CFBundlePackageType</key>
   <string>APPL</string>
   <key>CFBundleShortVersionString</key>
-  <string>0.1.0</string>
+  <string>0.1.1</string>
   <key>LSUIElement</key>
   <true/>
   <key>NSHighResolutionCapable</key>
@@ -35,6 +35,10 @@ swiftc -O -target arm64-apple-macos14.0 \
   "$DIR/Sources/RexOrb/main.swift" \
   -framework Cocoa -framework SwiftUI -framework CoreGraphics -framework Carbon \
   -o "$BIN"
+
+# Ad-hoc sign, so Gatekeeper does not reject the unsigned bundle on first launch.
+codesign --force --deep --sign - "$APP" >/dev/null 2>&1 || \
+  echo "warning: ad-hoc codesign failed; the app may be blocked on first launch"
 
 echo "Built: $APP"
 
