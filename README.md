@@ -12,10 +12,11 @@ A lightweight macOS companion overlay for [Rex](https://rex.superlogical.com) th
 - **One-click & global hotkey jump** — click the orb or press **Hyper + 1** (`⌃⌥⇧⌘1`, configurable) from any app to jump straight to your pinned session.
 - **Persistent Rex Lua bridge** — keeps a single connection open to local or remote (`rex hosts`) servers so status updates and session switching stay fast.
 - **Right-click session switcher** — switch between any local or remote Rex session, placement style, sidebar width, and bottom spacing on the fly.
+- **Launch at Login** — right-click the orb → **Launch at Login** (uses `SMAppService`, macOS 13+).
 
 ## Install
 
-Requires macOS 14+ (Apple Silicon) and [Rex.app](https://rex.superlogical.com).
+Requires macOS 14+ and [Rex.app](https://rex.superlogical.com). Releases ship a universal binary (arm64 + x86_64).
 
 ### Homebrew (recommended)
 
@@ -46,15 +47,26 @@ Your settings in `~/.config/rex/orb.json` are never touched by the cask, so an u
 
 ### Build from source
 
-Requires Xcode Command Line Tools (`swiftc`).
+Requires Xcode Command Line Tools (`xcode-select --install` for `swiftc`, `lipo`, `codesign`).
 
 ```sh
 git clone https://github.com/alecharmon/rex-orb.git
 cd rex-orb
-./build.sh            # builds RexOrb.app next to build.sh
-./build.sh --install # also copies it to /Applications
-open RexOrb.app
+./build.sh --help
+./build.sh --arch universal --zip   # -> dist/rex-orb-<version>-universal.zip
+./build.sh --install
+open /Applications/RexOrb.app
 ```
+
+| Flag | Effect |
+| --- | --- |
+| `--arch arm64\|x86_64\|universal` | Build target (default: host arch) |
+| `--install` | Copy the built app to `/Applications` |
+| `--zip` | Zip to `dist/` with a `.sha256` (used by releases) |
+| `--uninstall` | Remove `/Applications/RexOrb.app` (keeps config) |
+| `--version` / `--help` | Print version / help |
+
+`MACOS_MIN` overrides the minimum macOS version (default `14.0`). The version comes from the `VERSION` file and is stamped into `Info.plist` (`CFBundleShortVersionString` and `CFBundleVersion`); every build is ad-hoc codesigned.
 
 ## Usage
 
@@ -75,6 +87,7 @@ Config is stored at `~/.config/rex/orb.json` (created automatically on first lau
   "bottomSpacing": 6,
   "host": "local",
   "hotkey": "hyper+1",
+  "launchAtLogin": false,
   "orbSize": 42,
   "placement": "sidebar-top",
   "session": "",
@@ -95,6 +108,7 @@ Config is stored at `~/.config/rex/orb.json` (created automatically on first lau
 | `titlebarOffset` | Top offset below Rex's window titlebar in points (default `34`) |
 | `backgroundColor` | Hex fill matching your Rex sidebar theme (default `"#171923"`) |
 | `alwaysOnTop` | Keep orb visible even when switching away from Rex |
+| `launchAtLogin` | Start RexOrb when you log in, via `SMAppService` (or right-click → **Launch at Login**) |
 
 After editing `~/.config/rex/orb.json`, right-click the orb → **Reload Config**.
 
@@ -114,6 +128,12 @@ Because an external overlay cannot push Rex's internal sidebar list downward, `s
 
 - macOS 14 (Sonoma) or newer, Apple Silicon
 - [Rex.app](https://rex.superlogical.com) running locally, with the `rex` CLI available (the app finds it inside `Rex.app` or on `PATH`)
+
+## Releases
+
+Versions live in the `VERSION` file. Pushing a tag `vX.Y.Z` that matches it triggers `.github/workflows/release.yml`, which builds `--arch universal`, publishes a GitHub Release with `rex-orb-X.Y.Z-universal.zip` plus its `.sha256`, and bumps the cask.
+
+The cask lives in [`alecharmon/homebrew-tap`](https://github.com/alecharmon/homebrew-tap). The workflow only rewrites its `version` and `sha256` lines, so the quarantine postflight, requirements, `uninstall` stanza and caveats stay intact. That bump runs when a `TAP_TOKEN` secret (PAT with `contents:write` on the tap) exists; otherwise edit the two lines by hand.
 
 ## License
 
