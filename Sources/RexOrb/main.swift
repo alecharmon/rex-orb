@@ -2,6 +2,7 @@ import Cocoa
 import SwiftUI
 import CoreGraphics
 import Carbon.HIToolbox
+import ServiceManagement
 
 // MARK: - Config
 
@@ -30,6 +31,7 @@ struct OrbConfig: Codable {
     var bottomSpacing: CGFloat = 6          // configurable extra spacing under the orb/label (pt)
     var backgroundColor: String = "#171923" // hex color matching Rex sidebar theme
     var alwaysOnTop: Bool = false
+    var launchAtLogin: Bool = false
 
     var effectiveSlotHeight: CGFloat {
         // Base height covers orb + label + top padding, plus user's bottomSpacing
@@ -1070,6 +1072,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         setupOrbPanel()
         registerConfiguredHotKey()
         bridge.start()
+        syncLaunchAtLogin()
 
         trackTimer = Timer.scheduledTimer(withTimeInterval: 0.12, repeats: true) { [weak self] _ in
             self?.syncToRexWindow()
@@ -1220,11 +1223,19 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         pinItem.state = config.alwaysOnTop ? .on : .off
         menu.addItem(pinItem)
 
+        let loginItem = NSMenuItem(title: "Launch at Login", action: #selector(menuToggleLaunchAtLogin), keyEquivalent: "")
+        loginItem.state = config.launchAtLogin ? .on : .off
+        menu.addItem(loginItem)
+
         menu.addItem(.separator())
         menu.addItem(withTitle: "Edit Config (~/.config/rex/orb.json)", action: #selector(menuEditConfig), keyEquivalent: "")
         menu.addItem(withTitle: "Reload Config", action: #selector(menuReloadConfig), keyEquivalent: "")
         menu.addItem(withTitle: "Reconnect", action: #selector(menuReconnect), keyEquivalent: "")
         menu.addItem(.separator())
+        let version = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? ""
+        let versionItem = NSMenuItem(title: "RexOrb \(version)", action: nil, keyEquivalent: "")
+        versionItem.isEnabled = false
+        menu.addItem(versionItem)
         menu.addItem(withTitle: "Quit Rex Orb", action: #selector(menuQuit), keyEquivalent: "q")
 
         NSMenu.popUpContextMenu(menu, with: event, for: orbPanel.contentView!)
@@ -1274,12 +1285,35 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         syncToRexWindow()
     }
 
+    @objc private func menuToggleLaunchAtLogin() {
+        config.launchAtLogin.toggle()
+        config.save()
+        bridge.updateConfig(config, reconnect: false)
+        syncLaunchAtLogin()
+    }
+
+    private func syncLaunchAtLogin() {
+        if #available(macOS 13.0, *) {
+            do {
+                if config.launchAtLogin {
+                    try SMAppService.mainApp.register()
+                } else if SMAppService.mainApp.status == .enabled {
+                    try SMAppService.mainApp.unregister()
+                }
+            } catch {
+                // Non-fatal: e.g. already registered, or running from a non-/Applications
+                // path. The menu checkbox still reflects orb.json; retry on next launch.
+            }
+        }
+    }
+
     @objc private func menuReconnect() { bridge.restart() }
     @objc private func menuEditConfig() { NSWorkspace.shared.open(OrbConfig.configURL) }
     @objc private func menuReloadConfig() {
         config = OrbConfig.load()
         registerConfiguredHotKey()
         bridge.updateConfig(config, reconnect: true)
+        syncLaunchAtLogin()
         syncToRexWindow()
     }
     @objc private func menuQuit() { NSApp.terminate(nil) }
@@ -1345,6 +1379,32 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
     }
 }
+
+// MARK: - CLI (--version / --help print before the accessory app starts)
+
+let _rexOrbEarlyCLI: Void = {
+    let args = Set(CommandLine.arguments.dropFirst())
+    if args.contains("--version") || args.contains("-V") {
+        print(Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "0.0.0")
+        exit(0)
+    }
+    if args.contains("--help") || args.contains("-h") {
+        print("""
+        RexOrb — live Rex session orb overlay (menu-bar-less accessory app)
+
+        Usage:
+          open /Applications/RexOrb.app            Launch normally
+          open /Applications/RexOrb.app --args --version   Print version
+          Right-click the orb for: Jump, Connect to Session, Placement,
+            Spacing, Sidebar Width, Keep Visible, Launch at Login,
+            Edit/Reload Config, Reconnect, Quit.
+
+        Config: ~/.config/rex/orb.json (right-click orb → Reload Config)
+        Docs:   https://github.com/alecharmon/rex-orb
+        """)
+        exit(0)
+    }
+}()
 
 let app = NSApplication.shared
 let delegate = AppDelegate()

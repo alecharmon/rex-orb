@@ -1,0 +1,89 @@
+name: release
+
+on:
+  push:
+    tags:
+      - "v*"
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: macos-14
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Show toolchain
+        run: |
+          swiftc --version
+          uname -m
+          cat VERSION
+
+      - name: Build universal app + zip
+        run: |
+          chmod +x build.sh
+          ./build.sh --arch universal --zip
+          ls -lh dist/
+          lipo -archs RexOrb.app/Contents/MacOS/RexOrb || true
+
+      - name: Upload artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: RexOrb-app
+          path: RexOrb.app
+
+      - name: Create GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          files: |
+            dist/*.zip
+            dist/*.sha256
+          generate_release_notes: true
+          fail_on_unmatched_files: true
+
+  # Best-effort Homebrew tap bump. Requires a TAP_TOKEN secret (PAT with
+  # contents:write on alecharmon/homebrew-tap). Skipped silently if absent,
+  # in which case update Casks/rex-orb.rb manually (see README).
+  bump-tap:
+    needs: build
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check for TAP_TOKEN
+        id: check
+        env:
+          TAP_TOKEN: ${{ secrets.TAP_TOKEN }}
+        run: |
+          if [ -z "$TAP_TOKEN" ]; then echo "present=false" >> "$GITHUB_OUTPUT"; else echo "present=true" >> "$GITHUB_OUTPUT"; fi
+
+      - name: Bump homebrew cask
+        if: steps.check.outputs.present == 'true'
+        env:
+          TAP_TOKEN: ${{ secrets.TAP_TOKEN }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          set -euo pipefail
+          VER="${TAG#v}"
+          rm -rf tap && git clone "https://x-access-token:${TAP_TOKEN}@github.com/alecharmon/homebrew-tap.git" tap
+          cd tap
+          ZIP="rex-orb-${VER}-universal.zip"
+          URL="https://github.com/alecharmon/rex-orb/releases/download/${TAG}/${ZIP}"
+          echo "Downloading $URL for sha256..."
+          curl -fsSL -o /tmp/rexorb.zip "$URL"
+          SHA="$(shasum -a 256 /tmp/rexorb.zip | awk '{print $1}')"
+          echo "version=$VER sha=$SHA"
+          CASK="Casks/rex-orb.rb"
+          test -f "$CASK" || { echo "::error::$CASK missing in tap"; exit 1; }
+          # Only version + sha256 are rewritten: the cask keeps its postflight
+          # quarantine step, arch/macos requirements, uninstall stanza and caveats.
+          /usr/bin/sed -i.bak -E \
+            -e "s/^  version \".*\"$/  version \"${VER}\"/" \
+            -e "s/^  sha256 \".*\"$/  sha256 \"${SHA}\"/" \
+            "$CASK"
+          rm -f "$CASK.bak"
+          git diff --stat
+          git config user.name "github-actions[bot]"
+          git config user.email "github-actions[bot]@users.noreply.github.com"
+          git add "$CASK"
+          git commit -m "rex-orb: bump to ${VER}" || echo "nothing to commit"
+          git push
